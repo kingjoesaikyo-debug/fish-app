@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>仕分けアプリ</title>
+
+<style>
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    margin: 0;
+    background: #f4f4f4;
+  }
+
+  header {
+    background: #1e3a8a;
+    color: white;
+    padding: 16px;
+    font-size: 20px;
+    text-align: center;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+
+  #app {
+    padding: 12px;
+  }
+
+  .fish-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .fish-btn {
+    background: white;
+    border-radius: 14px;
+    padding: 18px;
+    font-size: 22px;
+    font-weight: 800;
+    text-align: center;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.08);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .fish-btn:active {
+    transform: scale(0.98);
+  }
+
+  .store {
+    background: white;
+    margin-bottom: 14px;
+    padding: 22px;           /* ← 少し大きく */
+    font-size: 20px;
+    border-radius: 14px;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.08);
+    border: 2px solid transparent;
+    user-select: none;
+  }
+
+  .store:active {
+    transform: scale(0.98);
+  }
+
+  .store .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 800;
+    gap: 10px;
+  }
+
+  .store .meta {
+    margin-top: 12px;
+    font-size: 24px;
+    font-weight: 900;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  .store .weight {
+    font-size: 18px;
+    font-weight: 800;
+    opacity: 0.85;
+  }
+
+  .done {
+    opacity: 0.35;
+  }
+
+  .badge {
+    font-size: 22px;
+    flex: 0 0 auto;
+  }
+
+  .section-title {
+    font-size: 16px;
+    font-weight: 800;
+    margin: 8px 4px 12px;
+    opacity: 0.75;
+  }
+
+  button {
+    width: 100%;
+    padding: 18px;
+    font-size: 22px;
+    margin-top: 14px;
+    border: none;
+    color: white;
+    border-radius: 14px;
+    font-weight: 800;
+  }
+
+  button.primary {
+    background: #16a34a;
+  }
+
+  button.secondary {
+    background: #6b7280;
+  }
+
+  button.danger {
+    background: #dc2626;
+  }
+
+  input {
+    width: 100%;
+    font-size: 26px;
+    padding: 16px;
+    margin-top: 14px;
+    border-radius: 14px;
+    border: 2px solid #ddd;
+    box-sizing: border-box;
+  }
+
+  .detail-card {
+    background: white;
+    padding: 18px;
+    border-radius: 14px;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.08);
+  }
+
+  .detail-title {
+    font-size: 22px;
+    font-weight: 900;
+    margin: 0 0 8px 0;
+  }
+
+  .detail-sub {
+    font-size: 22px;
+    font-weight: 900;
+    margin: 0;
+  }
+
+  .small-note {
+    margin-top: 10px;
+    font-size: 14px;
+    opacity: 0.65;
+    font-weight: 700;
+  }
+</style>
+</head>
+
+<body>
+<header id="headerTitle">仕分けアプリ</header>
+<div id="app"></div>
+
+<script>
+/**
+ * v3: 魚種一覧 + 店舗カード拡大 + TOPに重量表示 + クリアボタン
+ * データは fishKey ごとに localStorage に保存
+ */
+
+const app = document.getElementById("app");
+const headerTitle = document.getElementById("headerTitle");
+
+// まずはここに魚種を増やしていける（将来仕訳表から自動生成してもよい）
+const fishList = [
+  { key: "aji", label: "アジ" },
+  { key: "iwashi", label: "イワシ" },
+  { key: "ika", label: "イカ" },
+  { key: "ebi", label: "エビ" }
+];
+
+// デモデータ（まずはアジだけちゃんと入れておく）
+const defaultStoresByFish = {
+  aji: [
+    { name: "鮨のべつ", priority: 3, count: 3, done: false, weight: null },
+    { name: "青山店", priority: 3, count: 7, done: false, weight: null },
+    { name: "田町", priority: 2, count: 10, done: false, weight: null },
+    { name: "五反田", priority: 2, count: 6, done: false, weight: null },
+    { name: "三鷹", priority: 1, count: 7, done: false, weight: null }
+  ],
+  iwashi: [],
+  ika: [],
+  ebi: []
+};
+
+let currentFishKey = null;
+
+function storageKey(fishKey) {
+  return `stores_${fishKey}`;
+}
+
+function loadStores(fishKey) {
+  const saved = localStorage.getItem(storageKey(fishKey));
+  if (saved) return JSON.parse(saved);
+  // 初回はデフォルト投入
+  return JSON.parse(JSON.stringify(defaultStoresByFish[fishKey] || []));
+}
+
+function saveStores(fishKey, stores) {
+  localStorage.setItem(storageKey(fishKey), JSON.stringify(stores));
+}
+
+function renderFishSelect() {
+  currentFishKey = null;
+  headerTitle.textContent = "魚種を選択";
+
+  app.innerHTML = `
+    <div class="section-title">担当する魚種を選んでください</div>
+    <div class="fish-grid" id="fishGrid"></div>
+    <div class="small-note">※まずは自分のiPhoneで試して、良ければ展開</div>
+  `;
+
+  const grid = document.getElementById("fishGrid");
+  fishList.forEach(f => {
+    const btn = document.createElement("div");
+    btn.className = "fish-btn";
+    btn.textContent = f.label;
+    btn.onclick = () => renderStoreList(f.key);
+    grid.appendChild(btn);
+  });
+}
+
+function renderStoreList(fishKey) {
+  currentFishKey = fishKey;
+  const fishLabel = fishList.find(f => f.key === fishKey)?.label || fishKey;
+
+  headerTitle.textContent = `🐟 ${fishLabel}`;
+  let stores = loadStores(fishKey);
+
+  // 未完了を上に、優先度順（doneは下へ）
+  stores.sort((a, b) => {
+    if (a.done !== b.done) return a.done ? 1 : -1;
+    return b.priority - a.priority;
+  });
+
+  app.innerHTML = `
+    <div style="display:flex; gap:10px; margin-bottom:12px;">
+      <button class="secondary" style="margin-top:0;" onclick="renderFishSelect()">魚種変更</button>
+      <button class="secondary" style="margin-top:0;" onclick="resetFish('${fishKey}')">リセット</button>
+    </div>
+    <div id="storeList"></div>
+  `;
+
+  const list = document.getElementById("storeList");
+
+  if (!stores.length) {
+    const empty = document.createElement("div");
+    empty.className = "detail-card";
+    empty.innerHTML = `
+      <div class="detail-title">データがありません</div>
+      <div class="small-note">（まずはアジで動作確認 → 後で仕訳表と連携）</div>
+    `;
+    list.appendChild(empty);
+    return;
+  }
+
+  stores.forEach((store, index) => {
+    const div = document.createElement("div");
+    div.className = "store" + (store.done ? " done" : "");
+
+    const weightText = store.weight ? `${Number(store.weight).toFixed(2)}kg` : "—";
+    div.innerHTML = `
+      <div class="top">
+        <div style="flex:1 1 auto; min-width:0;">
+          ${"★".repeat(store.priority)} ${store.name}
+        </div>
+        <div class="badge">${store.done ? "✅" : ""}</div>
+      </div>
+
+      <div class="meta">
+        <div>${store.count}尾</div>
+        <div class="weight">⚖ ${weightText}</div>
+      </div>
+    `;
+
+    div.onclick = () => renderDetail(fishKey, index);
+    list.appendChild(div);
+  });
+
+  // 保存（並び順の固定化含む）
+  saveStores(fishKey, stores);
+}
+
+function renderDetail(fishKey, index) {
+  const fishLabel = fishList.find(f => f.key === fishKey)?.label || fishKey;
+  let stores = loadStores(fishKey);
+  // 同じ並び条件に合わせる（一覧から来たindexにズレが出ないように、一覧で保存してるので基本一致）
+  stores.sort((a, b) => {
+    if (a.done !== b.done) return a.done ? 1 : -1;
+    return b.priority - a.priority;
+  });
+
+  const store = stores[index];
+  headerTitle.textContent = `🐟 ${fishLabel}`;
+
+  app.innerHTML = `
+    <div class="detail-card">
+      <div class="detail-title">🏬 ${store.name}</div>
+      <p class="detail-sub">🔢 ${store.count}尾</p>
+      <div class="small-note">※重量(kg)を入力して確定。間違えたらクリアできます。</div>
+
+      <input
+        type="number"
+        step="0.01"
+        inputmode="decimal"
+        placeholder="重量(kg)"
+        id="weightInput"
+        value="${store.weight ?? ""}"
+      >
+
+      <button class="primary" onclick="confirmWeight('${fishKey}', ${index})">確定する</button>
+      <button class="danger" onclick="clearWeight('${fishKey}', ${index})">クリア（重量を消す）</button>
+      <button class="secondary" onclick="renderStoreList('${fishKey}')">戻る</button>
+    </div>
+  `;
+
+  // 入力にフォーカス（首かけでもすぐ入力できる）
+  setTimeout(() => {
+    const el = document.getElementById("weightInput");
+    if (el) el.focus();
+  }, 200);
+}
+
+function confirmWeight(fishKey, index) {
+  let stores = loadStores(fishKey);
+  stores.sort((a, b) => {
+    if (a.done !== b.done) return a.done ? 1 : -1;
+    return b.priority - a.priority;
+  });
+
+  const input = document.getElementById("weightInput").value;
+  if (!input) {
+    alert("重量を入力してください");
+    return;
+  }
+
+  stores[index].done = true;
+  stores[index].weight = Number(input);
+  saveStores(fishKey, stores);
+  renderStoreList(fishKey);
+}
+
+function clearWeight(fishKey, index) {
+  let stores = loadStores(fishKey);
+  stores.sort((a, b) => {
+    if (a.done !== b.done) return a.done ? 1 : -1;
+    return b.priority - a.priority;
+  });
+
+  stores[index].done = false;
+  stores[index].weight = null;
+  saveStores(fishKey, stores);
+  renderDetail(fishKey, index);
+}
+
+function resetFish(fishKey) {
+  if (!confirm("この魚種の入力をリセットします。よろしいですか？")) return;
+  localStorage.removeItem(storageKey(fishKey));
+  renderStoreList(fishKey);
+}
+
+// 初回は魚種選択から
+renderFishSelect();
+</script>
+
+</body>
+</html>
